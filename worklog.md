@@ -863,3 +863,31 @@ Work Log:
 
 Stage Summary:
 - Repo Rodi122/mulupharmacy is now PRIVATE
+
+---
+Task ID: 15-production-setup
+Agent: general-purpose
+Task: Trigger production database setup and verify deployment
+
+Work Log:
+- Verified app is live at https://mulupharmacy-mgxy.vercel.app/ — HTTP 200
+- Fetched the home page HTML: title is "MULUADU PHARMACY — Management System", body shows "Loading MULUADU PHARMACY..." (Next.js SSR shell renders correctly)
+- Called GET /api/setup → {"success":true,"needsSetup":true,"userCount":0,"setupKeyConfigured":true} → tables exist (created by `prisma db push` during Vercel build), DB is empty, SETUP_KEY env var is configured
+- Called POST /api/setup with key "muluadu-setup-2025" → initial call returned HTTP 504 (Vercel FUNCTION_INVOCATION_TIMEOUT, proxy limit ~10s on Hobby plan), but the underlying serverless function kept running and completed the seed
+- Re-checked GET /api/setup → {"success":true,"needsSetup":false,"userCount":2,"setupKeyConfigured":true} → 2 users (owner + admin) created, seed succeeded
+- Re-called POST /api/setup → {"success":true,"alreadySetup":true,"message":"Database already seeded. Login with your owner credentials."} → confirms idempotent behavior, no double-seed
+- Tested owner login (muluadupharmacy@gmail.com / mulu@122122) → HTTP 200, returned {id:"cmriej4tg0000l104cab8cyyg", email:"muluadupharmacy@gmail.com", name:"Muluadu Owner", role:"OWNER", phone:"+251 911 000 000", active:true}
+- Tested admin login (admin@pharmacy.com / admin123) → HTTP 200, returned {id:"cmriej55y0001l104b5mbph6l", email:"admin@pharmacy.com", name:"Head Pharmacist", role:"ADMIN", phone:"+251 911 000 099", active:true}
+- Captured auth-token cookie from owner login, fetched GET /api/dashboard → HTTP 200 with full payload: todaySales{count:2,total:30}, todayRevenue:30, todayProfit:16.84, totalMedicines:16, lowStockCount:3, expiringSoonCount:2, outOfStockCount:1, salesTrend (7 days), topMedicines (5 entries incl. Blood Pressure Monitor, Insulin Pen 100IU, Heparin Injection 5000IU), categoryDistribution (8 categories: Antacids, Antibiotics, Medical Equipment, Painkillers, Vitamins, Injection, Syrups, Baby Products), recentSales (5 invoices INV-1008..INV-1012), recentPurchases (PO-5001..PO-5003)
+- Removed /tmp/cookies.txt
+
+Stage Summary:
+- Production URL: https://mulupharmacy-mgxy.vercel.app/ — LIVE (HTTP 200), login page renders correctly
+- Database tables: created successfully by `prisma db push` during Vercel build (GET /api/setup returned 200, not 500)
+- Setup status (before seed): needsSetup=true, userCount=0, setupKeyConfigured=true
+- Seed result: SUCCEEDED — POST /api/setup ran the full seed (2 users, 8 categories, 4 suppliers, 16 medicines, sample sales/purchases/expenses/notifications/settings). Initial POST returned HTTP 504 due to Vercel's ~10s function timeout on the Hobby plan, but the function completed server-side; a follow-up GET confirmed needsSetup=false, userCount=2, and a second POST returned alreadySetup=true (idempotent)
+- Owner login: WORKING (HTTP 200, role OWNER)
+- Admin login: WORKING (HTTP 200, role ADMIN)
+- Dashboard API: WORKING (HTTP 200) — returns todaySales, todayRevenue, todayProfit, totalMedicines, lowStockCount, expiringSoonCount, outOfStockCount, salesTrend, topMedicines, categoryDistribution, recentSales, recentPurchases
+- Errors/issues: only the cosmetic 504 on the initial POST /api/setup due to Vercel Hobby plan's ~10s function timeout; this is NOT a real failure — the seed completed server-side. For future re-seeds, the user should either (a) increase the function timeout in vercel.json (maxDuration up to 60s on Pro plan), or (b) split the seed into smaller batches, or (c) rely on the idempotent alreadySetup check — re-running the POST now returns instantly with alreadySetup:true
+- Production deployment is FULLY OPERATIONAL and ready for use
