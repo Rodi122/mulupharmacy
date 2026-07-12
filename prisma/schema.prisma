@@ -1,0 +1,265 @@
+// MULUADU PHARMACY — Pharmacy Management System
+// Prisma schema (PostgreSQL). Enums/array fields are not used by the app layer,
+// so we use String fields with app-level validation in src/lib/constants.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth & Users
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String
+  passwordHash String
+  role         String         @default("ADMIN") // "OWNER" | "ADMIN"
+  phone        String?
+  avatar       String?
+  active       Boolean        @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  sessions     Session[]
+  sales        Sale[]
+  purchases    Purchase[]
+  expenses     Expense[]
+  activityLogs ActivityLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+// ---------------------------------------------------------------------------
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  medicines   Medicine[]
+}
+
+model Supplier {
+  id                 String    @id @default(cuid())
+  name               String
+  company            String?
+  phone              String?
+  email              String?
+  address            String?
+  notes              String?
+  outstandingBalance Float     @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  medicines          Medicine[]
+  purchases          Purchase[]
+}
+
+model Medicine {
+  id              String         @id @default(cuid())
+  name            String
+  genericName     String?
+  brand           String?
+  categoryId      String?
+  supplierId      String?
+  batchNumber     String?
+  purchasePrice   Float
+  sellingPrice    Float
+  quantity        Int            @default(0)
+  unit            String         @default("piece")
+  barcode         String?
+  expirationDate  DateTime?
+  manufacturingDate DateTime?
+  description     String?
+  status          String         @default("ACTIVE") // "ACTIVE" | "DISCONTINUED"
+  imageUrl        String?
+  reorderLevel    Int            @default(10)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  category        Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplier        Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  saleItems       SaleItem[]
+  purchaseItems   PurchaseItem[]
+  stockMovements  StockMovement[]
+}
+
+model StockMovement {
+  id         String   @id @default(cuid())
+  medicineId String
+  type       String   // "PURCHASE" | "SALE" | "ADJUSTMENT" | "RETURN"
+  quantity   Int      // +in / -out
+  balance    Int      // running balance after this movement
+  reference  String?
+  note       String?
+  createdAt  DateTime @default(now())
+
+  medicine   Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+
+  @@index([medicineId])
+}
+
+// ---------------------------------------------------------------------------
+// Sales
+// ---------------------------------------------------------------------------
+
+model Sale {
+  id            String      @id @default(cuid())
+  invoiceNumber String      @unique
+  userId        String
+  customerName  String?
+  subtotal      Float
+  discount      Float       @default(0)
+  tax           Float       @default(0)
+  total         Float
+  paymentMethod String      @default("CASH") // "CASH" | "CARD" | "MOBILE"
+  status        String      @default("COMPLETED") // "COMPLETED" | "RETURNED" | "REFUNDED"
+  note          String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user          User        @relation(fields: [userId], references: [id])
+  items         SaleItem[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model SaleItem {
+  id            String   @id @default(cuid())
+  saleId        String
+  medicineId    String?
+  medicineName  String   // snapshot at time of sale
+  quantity      Int
+  unitPrice     Float    // snapshot selling price
+  purchasePrice Float    // snapshot cost price (for profit calc)
+  discount      Float    @default(0)
+  total         Float
+
+  sale          Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  medicine      Medicine? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+
+  @@index([saleId])
+  @@index([medicineId])
+}
+
+// ---------------------------------------------------------------------------
+// Purchases
+// ---------------------------------------------------------------------------
+
+model Purchase {
+  id            String          @id @default(cuid())
+  invoiceNumber String          @unique
+  supplierId    String?
+  userId        String
+  total         Float
+  status        String          @default("PENDING") // "PENDING" | "RECEIVED" | "CANCELLED"
+  note          String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  supplier      Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  user          User            @relation(fields: [userId], references: [id])
+  items         PurchaseItem[]
+
+  @@index([userId])
+  @@index([supplierId])
+}
+
+model PurchaseItem {
+  id            String   @id @default(cuid())
+  purchaseId    String
+  medicineId    String?
+  medicineName  String   // snapshot
+  quantity      Int
+  unitPrice     Float
+  total         Float
+
+  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  medicine      Medicine? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+
+  @@index([purchaseId])
+  @@index([medicineId])
+}
+
+// ---------------------------------------------------------------------------
+// Finance
+// ---------------------------------------------------------------------------
+
+model Expense {
+  id          String   @id @default(cuid())
+  category    String   // "RENT" | "ELECTRICITY" | "WATER" | "INTERNET" | "SALARY" | "TRANSPORT" | "MAINTENANCE" | "OTHER"
+  amount      Float
+  description String?
+  date        DateTime
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([date])
+}
+
+// ---------------------------------------------------------------------------
+// System
+// ---------------------------------------------------------------------------
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  userName    String?
+  action      String
+  module      String
+  entityId    String?
+  description String
+  createdAt   DateTime @default(now())
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  type      String
+  title     String
+  message   String
+  priority  String   @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
+  read      Boolean  @default(false)
+  entityId  String?
+  createdAt DateTime @default(now())
+
+  @@index([read])
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
