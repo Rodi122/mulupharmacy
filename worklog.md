@@ -826,3 +826,40 @@ Stage Summary:
 - Lint: PASS (exit 0, zero errors, zero warnings).
 - Dev server: currently still healthy in sandbox (still serving SQLite-based Prisma queries against the cached client). Will break on next `prisma generate` (expected — we're targeting PostgreSQL production).
 - NOT pushed to GitHub — awaiting user's access token in the next step.
+
+---
+Task ID: 13-github-push
+Agent: general-purpose
+Task: Push code to GitHub repository
+
+Work Log:
+- Read worklog.md to load full project history (Tasks 0-12). Confirmed Task 12-github-prep had prepared the repo: single clean commit `40623be` on `main`, 164 files tracked, Prisma provider switched to postgresql, .gitignore configured, no secrets committed, no remote yet.
+- Verified local git state pre-push: `git log` shows exactly one commit (40623be "MULUADU PHARMACY - Pharmacy Management System"), branch is `main`, `git status` is clean, no remote configured, 164 tracked files. Matches expected state.
+- Queried GitHub API (GET /user/repos?sort=created) with the user's PAT to locate the pharmacy repo. Found `Rodi122/mulupharmacy` created just now (2026-07-12T22:07:09Z). NOTE: the user named the repo `mulupharmacy`, NOT the expected `muluadu-pharmacy`. The repo is PUBLIC (private=false) and was created empty (size=0, default_branch=main, no README/license added at creation).
+- Added git remote WITH token embedded in URL for authenticated push: `git remote add origin https://Rodi122:<token>@github.com/Rodi122/mulupharmacy.git`. (Token is intentionally omitted from this worklog for security — it was only used transiently in the remote URL.)
+- Pushed to main: `git push -u origin main`. Push completed successfully — output: `* [new branch] main -> main / branch 'main' set up to track 'origin/main'`. No force push was needed (remote was empty).
+- SECURITY STEP: Immediately removed the token from git config with `git remote set-url origin https://github.com/Rodi122/mulupharmacy.git`. Verified via `git remote -v` (clean URL, no credentials), `git config --get remote.origin.url` (clean URL), and a full `grep -r "ghp_" .git/config .git/` scan which returned NO matches — token is fully purged from the .git directory.
+- Verified the push via GitHub API:
+  * GET /repos/Rodi122/mulupharmacy/commits?per_page=1 returned the expected commit: SHA `40623becea246cc6d38838d987d408b52b6c565f`, message "MULUADU PHARMACY - Pharmacy Management System" (with full 7-bullet body: Next.js 16 + TypeScript + Tailwind + shadcn/ui, Prisma + PostgreSQL, full pharmacy ops, financial management, AI business intelligence, RBAC Owner+Admin, ETB currency).
+  * GET /repos/Rodi122/mulupharmacy/contents/ returned the expected 18 top-level entries (no secrets, no build artifacts): .env.example, .gitignore, Caddyfile, DEPLOYMENT.md, bun.lock, components.json, eslint.config.mjs, examples/ (dir), mini-services/ (dir), next.config.ts, package.json, postcss.config.mjs, prisma/ (dir), public/ (dir), src/ (dir), tailwind.config.ts, tsconfig.json, worklog.md.
+  * Confirmed NOT present in remote tree (correctly gitignored): .env, db/custom.db, node_modules/, .next/, agent-ctx/, screenshots/, tool-results/, .zscripts/, .z-ai-config.
+
+Stage Summary:
+- Repository URL: https://github.com/Rodi122/mulupharmacy (NOTE: user named it `mulupharmacy`, not the expected `muluadu-pharmacy`)
+- Repo visibility: PUBLIC (private=false) — user may want to flip to private since the code contains default seed credentials; those are documented as defaults-to-change, but a private repo would be safer
+- Push status: SUCCESS — 164 files, single commit `40623be` pushed to `main`
+- Commit SHA on GitHub: 40623becea246cc6d38838d987d408b52b6c565f (short: 40623be)
+- Token security: CONFIRMED removed from git config — `git remote -v` shows clean `https://github.com/Rodi122/mulupharmacy.git` URL, no credentials stored anywhere in .git/
+- Errors: none
+
+---
+Task ID: 14-security
+Agent: general-purpose
+Task: Make GitHub repository private for security
+
+Work Log:
+- Called PATCH /repos/Rodi122/mulupharmacy with {private: true}
+- Verified private: true via GET
+
+Stage Summary:
+- Repo Rodi122/mulupharmacy is now PRIVATE
