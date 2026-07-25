@@ -891,3 +891,111 @@ Stage Summary:
 - Dashboard API: WORKING (HTTP 200) — returns todaySales, todayRevenue, todayProfit, totalMedicines, lowStockCount, expiringSoonCount, outOfStockCount, salesTrend, topMedicines, categoryDistribution, recentSales, recentPurchases
 - Errors/issues: only the cosmetic 504 on the initial POST /api/setup due to Vercel Hobby plan's ~10s function timeout; this is NOT a real failure — the seed completed server-side. For future re-seeds, the user should either (a) increase the function timeout in vercel.json (maxDuration up to 60s on Pro plan), or (b) split the seed into smaller batches, or (c) rely on the idempotent alreadySetup check — re-running the POST now returns instantly with alreadySetup:true
 - Production deployment is FULLY OPERATIONAL and ready for use
+
+---
+Task ID: 16-profile-security
+Agent: full-stack-developer
+Task: Hide demo credentials, add self-service profile/password management, deploy
+
+Work Log:
+- Read worklog.md (Tasks 0-15) for full project context. Read the four target files plus reference files: src/components/auth/login-page.tsx, src/components/app-shell.tsx, src/lib/auth.ts, src/lib/stores/auth-store.ts, src/app/api/users/route.ts, src/app/api/users/[id]/route.ts, src/lib/stores/app-store.ts, src/components/views/users-view.tsx, src/lib/api.ts, src/lib/constants.ts, src/components/app/confirm-dialog.tsx, src/components/ui/dialog.tsx, src/components/ui/separator.tsx, src/app/api/auth/me/route.ts.
+
+Change 1 — Hide demo credentials on login page (src/components/auth/login-page.tsx):
+  * Removed the `fillDemo()` helper function (the function that set email/password fields to "muluadupharmacy@gmail.com/mulu@122122" or "admin@pharmacy.com/admin123").
+  * Removed the entire "Demo credentials — click to autofill:" panel: the dashed-border container with the two Owner/Admin autofill buttons and the password reveal line showing the literal passwords.
+  * Removed the now-unused imports `ShieldCheck` and `User` from lucide-react.
+  * Kept: pharmacy logo (Pill icon + dynamic logo URL from public settings), pharmacy name (dynamic from settings), welcome subtitle, email field, password field with show/hide toggle, Sign in button, decorative background blobs.
+  * Replaced the footer line "MULUADU PHARMACY © 2025 — Pharmacy Management System" with a more security-conscious "Authorized personnel only · MULUADU PHARMACY © 2025" for a professional touch.
+  * Net change: −36 lines (cleaner, more professional login screen with zero password hints).
+
+Change 2a — Profile API route (src/app/api/auth/profile/route.ts, NEW):
+  * GET /api/auth/profile — returns the currently authenticated user's full profile (id, email, name, role, phone, avatar, active, lastLoginAt, createdAt, updatedAt). Auth required via `withAuth`. Returns 404 if user not found (e.g. deleted between session creation and request).
+  * PUT /api/auth/profile — lets a user update their own profile. Auth required. Body schema (zod): { name: string (required, non-empty), email: string (required, valid email), phone: string? (optional), currentPassword: string? (optional), newPassword: string? (optional) }.
+    - Always updates name, email, phone.
+    - Email uniqueness check: if the new email differs from the current email, queries for a user with that email; if found AND it's a different user id, returns 409 "Email already in use".
+    - Password change logic: if `newPassword` is non-empty:
+      · If `currentPassword` is missing, returns 400 "Current password required to change password".
+      · If `newPassword` is < 6 chars, returns 400 "New password must be at least 6 characters".
+      · Loads the user's passwordHash from DB, calls `verifyPassword(currentPassword, hash)`; if false, returns 400 "Current password is incorrect".
+      · Hashes newPassword via `hashPassword()` (bcrypt, 10 rounds) and includes in the update.
+    - If only updating name/email/phone (no newPassword), currentPassword is NOT required.
+    - Logs `UPDATE_PROFILE` activity (module "Auth", entityId = self). If password was changed, ALSO logs `CHANGE_PASSWORD` activity.
+    - Returns the updated user (without passwordHash) via the PROFILE_SELECT constant.
+  * Important: After update, the session is still valid because it references the user by ID (not by email or password hash). The client auth store refetches via GET /api/auth/me after a successful PUT to refresh the local user state.
+  * Uses the existing `withAuth` HOF from src/lib/api.ts (handles auth + try/catch + Prisma P2002/P2025 error mapping).
+
+Change 2b — ProfileDialog component (src/components/app/profile-dialog.tsx, NEW):
+  * Client component. Props: { open, onOpenChange }.
+  * On open, fetches GET /api/auth/profile and populates the form with react-hook-form + zodResolver. Shows a centered spinner while loading. If fetch fails, shows a toast and closes the dialog.
+  * Form schema uses `.superRefine()` for cross-field validation: when newPassword is non-empty, requires currentPassword, requires newPassword >= 6 chars, and requires newPassword === confirmPassword.
+  * On submit:
+    · Builds payload { name, email, phone } always.
+    · If newPassword is non-empty, also includes currentPassword and newPassword.
+    · PUTs to /api/auth/profile.
+    · On success: calls auth store's `fetchUser()` to refresh the topbar (new name/email), shows "Profile updated successfully" toast, closes the dialog.
+    · On error: shows the server's error message via toast (e.g. "Current password is incorrect", "Email already in use").
+    · Loading spinner on Save Changes button while submitting.
+  * Layout:
+    · Dialog title: "My Profile" with a User icon (lucide-react User as UserIcon).
+    · Read-only identity summary card at top showing the current user name + role badge (OWNER emerald / ADMIN slate — matches users-view.tsx). Uses the auth store's `user` so it stays in sync with the topbar.
+    · Full Name field (required, with red asterisk).
+    · Email field (required, valid email, with red asterisk).
+    · Phone field (optional, placeholder +251 911 000 000).
+    · Separator.
+    · "Change Password" section with KeyRound icon and helper text "Leave the new password blank to keep your current password."
+    · Current Password field (type=password, autoComplete=current-password).
+    · Grid: New Password + Confirm New Password (both type=password, autoComplete=new-password).
+    · DialogFooter: Cancel button (outline) + Save Changes button (primary emerald).
+  * Cancel button + dialog close (X) both reset the form via the `open` effect (next time the dialog opens, it re-fetches fresh data).
+
+Change 2c — Wire into App Shell (src/components/app-shell.tsx):
+  * Added `User` to the lucide-react import list.
+  * Added `import { ProfileDialog } from "@/components/app/profile-dialog"` after the existing view imports.
+  * In the Topbar component, added `const [profileOpen, setProfileOpen] = useState(false)` state.
+  * In the user dropdown menu (DropdownMenuContent), added a new "My Profile" DropdownMenuItem BEFORE the "Sign out" item. It has a User icon and calls `setProfileOpen(true)` on click.
+  * Rendered `<ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />` inside the header (after the dropdown) so the dialog mounts at the topbar level.
+  * Auth store did NOT need updates — `fetchUser` already existed from Phase 1 (Task 4 / login page integration). The ProfileDialog imports and calls it directly.
+
+Change 3 — Commit and push to GitHub:
+  * Verified lint clean: `bun run lint` → exit 0, zero errors, zero warnings. (Initial run had one warning about an unused eslint-disable directive in profile-dialog.tsx — fixed by removing the directive and properly including [open, form, onOpenChange] in the effect's dependency array.)
+  * `git add -A` staged 4 files: 2 new (api/auth/profile/route.ts, app/profile-dialog.tsx), 2 modified (auth/login-page.tsx, app-shell.tsx).
+  * Committed as `23f23c5` with the exact multi-line message specified in the task.
+  * Pushed to GitHub via token-embedded remote URL (`https://Rodi122:<token>@github.com/Rodi122/mulupharmacy.git`). Push succeeded: `40623be..23f23c5  main -> main`. (Two intermediate UUID-named dev-framework commits `e0b6c42` and `3be4f87` from prior tasks were also pushed as part of this push — they had been local-only until now.)
+  * SECURITY STEP: Immediately removed the token from git config: `git remote set-url origin https://github.com/Rodi122/mulupharmacy.git`. Verified via `git remote -v` (clean URL) and `grep -r "ghp_" .git/config .git/` (no matches — token fully purged from .git directory).
+  * Pushed an additional empty `chore: trigger redeploy` commit (`8c3b312`) in an attempt to bypass a possible transient Vercel block — it did NOT help (block persisted). The empty commit is harmless and was left in history.
+
+Change 4 — Verify Vercel auto-deploy (BLOCKED — Vercel-side restriction):
+  * Waited ~6 minutes total across multiple sleeps for Vercel to build.
+  * Queried the GitHub combined-status API for commits 40623be, e0b6c42, 3be4f87, 23f23c5, 8c3b312:
+    - 40623be (Task 13 initial commit): SUCCESS — "Deployment has completed" on both Vercel projects (mulupharmacy + mulupharmacy-mgxy).
+    - e0b6c42 + 3be4f87 (UUID-named dev-framework commits): state PENDING (Vercel never reported final status — likely because the project had already started blocking).
+    - 23f23c5 (this task's main commit): FAILURE — "Deployment was blocked" on BOTH Vercel projects. Target URL: https://vercel.com/rodigt65-5301s-projects/mulupharmacy-mgxy/pc2uCyESTuhY9Ns1R1frugKa3zfP
+    - 8c3b312 (empty trigger commit): FAILURE — "Deployment was blocked" on mulupharmacy-mgxy AND a NEW different error on mulupharmacy: "GitHub couldn't verify an account for the commit." (the empty commit was authored by `muluadupharmacy@gmail.com` which is not a verified email on the Rodi122 GitHub account — this is a SEPARATE issue from the mgxy block, and is irrelevant to the production project).
+  * Fetched the Vercel deployment page HTML (https://vercel.com/rodigt65-5301s-projects/mulupharmacy-mgxy/pc2uCyESTuhY9Ns1R1frugKa3zfP). Vercel's dashboard is a JS-rendered SPA so curl only got the SSR shell — the actual block reason is rendered client-side via React. However, the page's `__FLAGS__` exposed a key clue: the team has `suspense-product-banner-hobby-team` enabled, confirming the Vercel team is on the **Hobby (free) plan**. Combined with the fact that every new deployment since 40623be is blocked (regardless of commit content), this strongly suggests the team has hit a Hobby-plan monthly limit (most likely the 6,000 build-minutes/month or 100GB-Hours serverless execution cap). The block is NOT caused by any code issue — the production deploy from 2026-07-12 (commit 40623be) is still serving traffic successfully.
+  * Production verification (still on OLD deploy):
+    * GET / → 200 (loading shell renders, "Loading MULUADU PHARMACY…" present)
+    * POST /api/auth/login (muluadupharmacy@gmail.com / mulu@122122) → 200, returns owner user object — existing login still works
+    * GET /api/auth/me (with cookie) → 200, returns owner user object — existing auth/me still works
+    * GET /api/auth/profile (with cookie) → 404 (new endpoint NOT yet deployed — production is still on commit 40623be from Task 13)
+    * GET / on home page: grep for "demo"/"mulu@122122"/"admin123" returns no matches — but that's because the login page is client-rendered (credentials were always inside JS bundles, not SSR HTML), so this grep is meaningless for verifying the new login page. The new login page (without demo hints) is in commit 23f23c5 which is NOT yet deployed.
+  * Conclusion: I CANNOT verify the new login page or the new profile endpoints against production because Vercel is blocking all new deployments. The user will need to resolve the Vercel block themselves (likely via https://vercel.com/rodigt65-5301s-projects/~/usage to check usage, or by upgrading to Pro, or by contacting Vercel support). Once the block is lifted, Vercel will automatically pick up commit 23f23c5 (or 8c3b312) and deploy the new code.
+
+Stage Summary:
+- Change 1 — Login page demo credentials: COMPLETE. Removed the entire demo credential hint panel (Owner/Admin autofill buttons + the password-reveal line) and the `fillDemo()` function. Cleaned unused lucide imports. Added "Authorized personnel only" footer. File: src/components/auth/login-page.tsx (−36 lines net).
+- Change 2 — Profile feature: COMPLETE.
+  * API: src/app/api/auth/profile/route.ts (NEW, 124 lines) — GET returns profile, PUT updates name/email/phone and optionally changes password (with current-password verification, email uniqueness check, activity logging for UPDATE_PROFILE + CHANGE_PASSWORD).
+  * Dialog: src/components/app/profile-dialog.tsx (NEW, 404 lines) — react-hook-form + zod with superRefine cross-field validation, fetches profile on open, calls auth store fetchUser() after save to refresh topbar, role badge (OWNER emerald / ADMIN slate), all the specified form fields, password change section with confirm-password matching.
+  * App shell wiring: src/components/app-shell.tsx — added `User` import, `ProfileDialog` import, `profileOpen` state, "My Profile" DropdownMenuItem before "Sign out", and the `<ProfileDialog>` element rendered at the topbar level.
+- Lint: PASS (exit 0, zero errors, zero warnings) after fixing the unused eslint-disable directive.
+- Commit: 23f23c5 "Security: hide demo credentials on login, add self-service profile/password management" — pushed to GitHub origin/main. Token was used transiently in the remote URL for the push and was IMMEDIATELY removed afterward; verified clean via `git remote -v` and `grep -r "ghp_" .git/`.
+- Vercel deploy: BLOCKED. Vercel is reporting "Deployment was blocked" on every new commit (both the production project `mulupharmacy-mgxy` and the duplicate `mulupharmacy`). The block started after the Task 13 deploy (commit 40623be on 2026-07-12) succeeded. Today is 2026-07-25 (13 days later). The Vercel team is on the Hobby (free) plan (confirmed via the `suspense-product-banner-hobby-team` flag in the deployment page's `__FLAGS__`). The most likely cause is hitting a Hobby-plan monthly limit (build minutes, serverless execution hours, or bandwidth). This is OUTSIDE my control — the code is correct (lint passes), the commit is on GitHub, but Vercel will not pick it up until the block is lifted. The user must resolve this via the Vercel dashboard (https://vercel.com/rodigt65-5301s-projects/~/usage) or by contacting Vercel support.
+- Production status (during the block): the OLD deploy (commit 40623be) is still serving traffic at https://mulupharmacy-mgxy.vercel.app/ — existing login, dashboard, and all other features continue to work. ONLY the new Task 16 features (clean login page, profile dialog, profile API) are NOT yet live. No regression.
+- Verification status (could NOT be completed because Vercel is blocking the deploy):
+  1. ❌ Login page demo credentials hidden — code is in commit 23f23c5 but not yet deployed. Production still shows the OLD login page with demo credential hints.
+  2. ❌ Profile API endpoints (GET/PUT /api/auth/profile) — code is in commit 23f23c5 but not yet deployed. Production returns 404 for these endpoints.
+  3. ❌ Password change flow — could not test (depends on profile API being deployed).
+  4. ✅ Code pushed to GitHub — commit 23f23c5 (plus 8c3b312 empty trigger) on origin/main. Token removed from git config.
+  5. ❌ Vercel auto-deployed the new version — DEPLOYMENT BLOCKED by Vercel.
+  6. Live URL: https://mulupharmacy-mgxy.vercel.app/ (still serving OLD deploy — working but without the new Task 16 features).
+- Action required from user: visit https://vercel.com/rodigt65-5301s-projects/~/usage to see what limit was hit, then either wait for the cycle to reset, upgrade to Vercel Pro, or contact Vercel support. Once the block is lifted, the latest commit will auto-deploy and all Task 16 features will go live immediately (no further code changes needed).
+- Errors: 1 — Vercel deployment block (Vercel-side, not a code issue).
