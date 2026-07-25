@@ -29,6 +29,7 @@ import {
   ChevronDown,
   CheckCheck,
   ArrowRight,
+  User,
   type LucideIcon,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -85,6 +86,7 @@ import { NotificationsView } from "@/components/views/notifications-view";
 import { UsersView } from "@/components/views/users-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { AiAssistant } from "@/components/app/ai-assistant";
+import { ProfileDialog } from "@/components/app/profile-dialog";
 
 // ---------------------------------------------------------------------------
 // Navigation configuration
@@ -427,6 +429,7 @@ function Topbar({ title, onMenuClick, onNavigateNotifications }: TopbarProps) {
   const { user, logout } = useAuthStore();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const router = useRouter();
   const setView = useAppStore((s) => s.setView);
   const queryClient = useQueryClient();
@@ -688,6 +691,10 @@ function Topbar({ title, onMenuClick, onNavigateNotifications }: TopbarProps) {
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setProfileOpen(true)}>
+                <User className="mr-2 h-4 w-4" />
+                My Profile
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={handleLogout}
                 className="text-rose-600 focus:text-rose-600"
@@ -699,6 +706,8 @@ function Topbar({ title, onMenuClick, onNavigateNotifications }: TopbarProps) {
           </DropdownMenu>
         )}
       </div>
+
+      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </header>
   );
 }

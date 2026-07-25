@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Pill, Eye, EyeOff, ShieldCheck, User } from "lucide-react";
+import { Loader2, Pill, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -66,16 +66,6 @@ export function LoginPage() {
       toast.error("Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const fillDemo = (role: "owner" | "admin") => {
-    if (role === "owner") {
-      form.setValue("email", "muluadupharmacy@gmail.com");
-      form.setValue("password", "mulu@122122");
-    } else {
-      form.setValue("email", "admin@pharmacy.com");
-      form.setValue("password", "admin123");
     }
   };
 
@@ -173,49 +163,11 @@ export function LoginPage() {
                 Sign in
               </Button>
             </form>
-
-            <div className="mt-6 rounded-lg border border-dashed bg-muted/30 p-3">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">
-                Demo credentials — click to autofill:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo("owner")}
-                  className="flex flex-col gap-1 rounded-md border bg-card p-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
-                >
-                  <span className="flex items-center gap-1.5 text-xs font-medium">
-                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                    Owner
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    muluadupharmacy@gmail.com
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("admin")}
-                  className="flex flex-col gap-1 rounded-md border bg-card p-2 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
-                >
-                  <span className="flex items-center gap-1.5 text-xs font-medium">
-                    <User className="h-3.5 w-3.5 text-primary" />
-                    Admin
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    admin@pharmacy.com
-                  </span>
-                </button>
-              </div>
-              <p className="mt-2 text-[11px] text-muted-foreground">
-                Passwords: <code className="font-mono">mulu@122122</code> /{" "}
-                <code className="font-mono">admin123</code>
-              </p>
-            </div>
           </CardContent>
         </Card>
 
         <p className="mt-6 text-center text-xs text-muted-foreground">
-          MULUADU PHARMACY © 2025 — Pharmacy Management System
+          Authorized personnel only · MULUADU PHARMACY © 2025
         </p>
       </div>
     </div>
